@@ -126,6 +126,86 @@ class Tile:
             )
 
 
+class ScoreBoard:
+    """スコア・コンボ・最大コンボを管理し描画するクラス。"""
+
+    BASE_POINTS: dict[str, int] = {
+        "PERFECT": 100,
+        "GOOD": 50,
+    }
+
+    def __init__(self) -> None:
+        """スコアとコンボ状態を初期化する。"""
+        self._score: int = 0
+        self._combo: int = 0
+        self._max_combo: int = 0
+
+    def reset(self) -> None:
+        """曲開始時にスコアとコンボをリセットする。"""
+        self._score = 0
+        self._combo = 0
+        self._max_combo = 0
+
+    def get_score(self) -> int:
+        """現在のスコアを返す。"""
+        return self._score
+
+    def get_combo(self) -> int:
+        """現在のコンボ数を返す。"""
+        return self._combo
+
+    def get_max_combo(self) -> int:
+        """最大コンボ数を返す。"""
+        return self._max_combo
+
+    def add_hit(self, judge: str = "GOOD") -> int:
+        """タイル成功時のコンボ更新とスコア加算を行い、獲得点を返す。"""
+        self._combo += 1
+        if self._combo > self._max_combo:
+            self._max_combo = self._combo
+
+        # 10コンボごとに倍率を上げる（最大2.0倍）
+        multiplier: float = min(1.0 + (self._combo // 10) * 0.1, 2.0)
+        base: int = self.BASE_POINTS.get(judge, 50)
+        gained: int = int(base * multiplier)
+        self._score += gained
+        return gained
+
+    def reset_combo(self) -> None:
+        """ミス・見逃し時にコンボをリセットする。"""
+        self._combo = 0
+
+    def update_from_list(self, judge_score: list[str]) -> None:
+        """judge_score に蓄積された判定をすべて取り出して反映する。"""
+        while judge_score:
+            judge = judge_score.pop(0).upper()
+            if judge in self.BASE_POINTS:
+              self.add_hit(judge)
+            elif judge == "MISS":
+              self.reset_combo()
+
+
+    def draw(self, surface: pg.Surface) -> None:
+        """ゲーム画面右上にスコアとコンボを描画する。"""
+        font_score = pg.font.Font(None, 36)
+        score_img = font_score.render(f"SCORE: {self._score}", True, WHITE)
+        surface.blit(score_img, (560, 25))
+
+        combo_color = YELLOW if self._combo >= 10 else WHITE
+        combo_img = font_score.render(
+            f"COMBO: {self._combo}", True, combo_color
+        )
+        surface.blit(combo_img, (560, 65))
+
+    def draw_result(self, surface: pg.Surface) -> None:
+        """クリア画面用の最終スコア・最大コンボを描画する。"""
+        draw_text(f"SCORE : {self._score}", 50, WIDTH // 2, 340, WHITE)
+        draw_text(
+            f"MAX COMBO : {self._max_combo}", 40, WIDTH // 2, 390, PINK
+        )
+
+
+
 def draw_lanes():
     """4つのレーンを描画する"""
 
@@ -179,7 +259,9 @@ def main():
 
     # タイルを管理するリスト
     tiles = []
-
+    score_board = ScoreBoard()
+    judge_score: list[str] = []
+    
     # 音楽と時間の初期設定
     music = None
     start_time = 0
@@ -249,6 +331,9 @@ def main():
                     # Enterキーでゲーム開始
                     elif event.key == pg.K_RETURN:
                         name, bpm, pattern = songs[song_index]
+                        judge_score.clear()
+                        score_board.reset()
+
 
                         # 1拍の時間をミリ秒で計算
                         beat = round(22050 * 60 / bpm) * 1000 / 22050
@@ -273,9 +358,11 @@ def main():
 
                     if event.key in keys:
                         lane = keys.index(event.key)
+                        hit_flag = False
 
                         # 押したレーンのタイルを確認
                         for tile in tiles:
+                        
 
                             # 判定ラインとの時間差を確認
                             if tile.lane == lane:
@@ -284,7 +371,13 @@ def main():
                                     # 成功したタイルを削除
                                     tiles.remove(tile)
                                     hit_until = elapsed + 150
+                                    judge_score.append("GOOD")
+                                    hit_flag = True
                                     break
+                                    
+                        # 近くにタイルがない空打ちはMISS扱い
+                        if not hit_flag:
+                            judge_score.append("MISS")
 
                 # クリア画面
                 elif scene == "clear":
@@ -339,6 +432,7 @@ def main():
                 # 判定時間を過ぎたタイルを削除
                 if elapsed > tile.hit_time + 150:
                     tiles.remove(tile)
+                    judge_score.append("MISS")
 
             # 入力成功時の表示
             if elapsed < hit_until:
@@ -346,6 +440,9 @@ def main():
 
             # 曲名を表示
             draw_text(songs[song_index][0], 35, 80, 40)
+            score_board.update_from_list(judge_score)
+            score_board.draw(screen)
+
 
             # 曲が終了したらクリア画面へ
             if not tiles and not pg.mixer.get_busy():
@@ -354,6 +451,7 @@ def main():
         # クリア画面の描画
         elif scene == "clear":
             draw_text("GAME CLEAR!", 90, 400, 270, YELLOW)
+            score_board.draw_result(screen)
             draw_text("ENTER : TITLE", 45, 400, 420)
 
         # 画面の更新
